@@ -99,4 +99,21 @@ In the light appearance the real panel does not use one style for every control:
 - **Client** (`____Z23CABackdropDidChangeLumayf_block_invoke`, 0x7ff80d3c4b0b): `id - _render_id_slide` is looked up in `_all_backdrops` (filled by `-[CABackdropLayer layerDidBecomeVisible:YES]`), then the delegate gets `backdropLayer:didChangeLuma:` (SwiftUI.SDFLayer).
 - Observed on the Mac with lldb in our ControlCenter: `_XBackdropDidChangeLuma` messages of 44 bytes, id 0x9dd9; 316 of them during one backdrop change, no other render-server message to the client.
 
-pearOS: `glass_gpu.c` computes the luma of the backdrop under each shape and calls `ws_glass_luma`; `sls_carender.c` writes a type-11 record (pid, id, luma) to carender-stub, which sends 0x9dd9 to the client port it recorded for that pid at CASRegisterClient. Verified with an injected spy: SwiftUI.SDFLayer receives `backdropLayer:didChangeLuma:` with the ids of its CABackdropLayers. Open: after the first value SwiftUI's transition makes one step (`inputFaceColorMatrixWhite` 0.95 -> 0.9497) and stops; the app's deferred display links (AppKit `_NSDisplayLink`, driven by the UpdateCycle) dispatched 4 times on pearOS against 354 on the Mac in the same scenario, while a plain `CADisplayLink` ticks at 59 Hz on both.
+pearOS: `glass_gpu.c` computes the luma of the backdrop under each shape and calls `ws_glass_luma`; `sls_carender.c` writes a type-11 record (pid, id, luma) to carender-stub, which sends 0x9dd9 to the client port it recorded for that pid at CASRegisterClient. Verified with an injected spy: SwiftUI.SDFLayer receives `backdropLayer:didChangeLuma:` with the ids of its CABackdropLayers.
+- **Only tracking backdrops**: the BackdropLayer's Object flags carry `tracksLuma` in bit 2 (0x40d for the controls, 0x409 for the Now Playing module); `update_backdrop_luma` takes only render backdrops whose `+0xc & 0x4ff == 0x403` (type 3 with that bit moved to 0x400). The Now Playing glass keeps the light style over a dark backdrop on the Mac (no luma message reached it in the spy log); reporting it too turned it dark.
+- **Every sample, not only changes**: the block that sends 0x9dd9 does not compare with the previous value; the server samples each tracked backdrop whose group was rendered again. SwiftUI moves the style a step per message (spring); one message per value made one step (0.95 -> 0.9497). WindowServer now sends at every draw of the shape (a draw happens only when its region was damaged).
+- **Order matters (hysteresis)**: a control that first sees the grey desktop (luma 0.14) turns dark and stays dark at 0.36 later; on the Mac the panel opened over the fractal. The comparison starts the backdrop window before ControlCenter (`ccml.sh` `PRE=`).
+- **The freeze that hid all of this** was not in the glass: SwiftUI's main thread deadlocked in `MovableLockLock` after the first async render (darwinator psynch gave the render thread's wakes to the main thread; fixed 2026-11-28, `tests/macho-toolchain/condvar`), so no SwiftUI animation on pearOS went past its first frame.
+
+Result 2026-11-28 (pearOS against the Mac, same backdrop pixels, panel opened over it), mean RGB inside each control:
+
+| control | light: Mac | light: pearOS | dark: Mac | dark: pearOS |
+|---|---|---|---|---|
+| Wi-Fi | 81 42 125 | 84 46 125 | 85 45 129 | 86 48 128 |
+| Bluetooth | 50 47 70 | 54 51 72 | 73 70 92 | 73 70 91 |
+| Now Playing | 82 79 109 | 82 79 104 | 52 49 80 | 51 48 74 |
+| Screen Mirroring | 47 53 90 | 47 51 89 | 48 54 90 | 47 51 89 |
+| AirDrop | 99 91 105 | 105 95 111 | 72 64 78 | 75 65 82 |
+| Focus | 31 32 40 | 33 34 43 | 42 43 52 | 42 43 52 |
+| Display | 89 90 93 | 91 92 95 | 51 52 55 | 52 53 57 |
+| Sound | 88 95 99 | 90 96 101 | 50 57 62 | 51 57 63 |
