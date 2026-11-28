@@ -25,3 +25,9 @@ Variant 9 is the only one of 0..40 with the real panel's refraction (and its fac
 
 ## How pearOS uses it
 `apps/controlcenter-cocoa/CCModuleWindow.m`: the panel and the Edit Controls gallery are `NSWindow`s (like the real one) and every glass shape is an `NSGlassEffectView` with `_variant` 9: the numbers come from AppKit / SwiftUI / DesignLibrary / QuartzCore, on the Mac from Apple's, on pearOS from the frameworks that provide `NSGlassEffectView` (the Mac's from the cache today; Solarium's own AppKit side later, which must keep the same variant table).  The program no longer carries a list of glassBackground values (the old `CCGlass.m` was removed).
+
+## Why pearOS drew the pre-Solarium material (2026-11-28)
+* The panel on pearOS had a `CABackdropLayer` with two filters (atoms 280, 627: blur and saturation, the old visual-effect material) and no `glassBackground`, no SDF layers.
+* Not Metal: our ControlCenter on the Mac with `nometal.dylib` (MTLCreateSystemDefaultDevice nil, MTLCopyAllDevices empty) still has 12 `SDFElementLayer`, `SDFLayer`s and 24 `glassBackground` backdrops (layer dump).  Not the accessibility settings (Reduce Transparency etc. are 0 on both).
+* The cause: Solarium is a system feature flag.  `+[AAFeatureFlags isSolariumEnabled]` is 1 on the Mac, 0 on pearOS: the lab VM had no `/System/Library/FeatureFlags` (os_feature_enabled() turns every flag off without it).  `macdeps/feature-flags.sh` copies the owner's Mac's flags (Apple files: cache disk only, never a repository); with them installed the panel sends the Mac's structure: 12 SDF element layers, 13 backdrops, `glassBackground` x12.
+* Next: WindowServer renders the SDF glass (QuartzCore's own glass shaders through the Metal helper).
