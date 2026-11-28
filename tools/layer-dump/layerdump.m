@@ -48,7 +48,13 @@ static void DumpLayer(NSMutableString *s, CALayer *l, int depth) {
             @try {
                 NSArray *ks = [f respondsToSelector:NSSelectorFromString(@"inputKeys")] ? [f valueForKey:@"inputKeys"] : nil;
                 for (NSString *k in ks) { id v = nil; @try { v = [f valueForKey:k]; } @catch (id e) {}
-                    [s appendFormat:@"%@    %@ = %@\n", ind, k, v ? [[v description] stringByReplacingOccurrencesOfString:@"\n" withString:@" "] : @"nil"]; }
+                    NSString *vs = v ? [[v description] stringByReplacingOccurrencesOfString:@"\n" withString:@" "] : @"nil";
+                    if ([v isKindOfClass:[NSData class]] || ([v isKindOfClass:[NSValue class]] && strcmp([(NSValue *)v objCType], @encode(float[20])) != 0 && [v respondsToSelector:@selector(getValue:size:)] && strlen([(NSValue *)v objCType]) > 8)) {
+                        NSData *d = [v isKindOfClass:[NSData class]] ? v : nil;
+                        if (!d) { NSUInteger sz = 0; NSGetSizeAndAlignment([(NSValue *)v objCType], &sz, NULL); NSMutableData *m = [NSMutableData dataWithLength:sz]; [(NSValue *)v getValue:m.mutableBytes size:sz]; d = m; }
+                        if (d.length % 4 == 0 && d.length <= 256) { NSMutableString *fl = [NSMutableString string]; const float *fp = d.bytes; for (NSUInteger q = 0; q < d.length / 4; q++) [fl appendFormat:@"%s%g", q ? " " : "", fp[q]]; vs = [NSString stringWithFormat:@"floats(%@)", fl]; }
+                    }
+                    [s appendFormat:@"%@    %@ = %@\n", ind, k, vs]; }
             } @catch (id e) {}
         }
     }
