@@ -130,3 +130,25 @@ Result 2026-11-28 (pearOS against the Mac, same backdrop pixels, panel opened ov
   * `prepare_compositing_filter` at 0x7ff80d1385d2.
 * The blend (`CA::OGL::SW::tex_vibrant_color_matrix`, 0x7ff80d286c35 -> `tex_color_matrix_4x4_bias` then `tex_mix`, 0x7ff80d28792a): **out = dst + (M·dst − dst) · src.alpha**.  `render_vibrant_color_matrix` (0x7ff80d23e3e1) first scales M's rows by the layer's colour (gstate colour r, g, b, a).
 * Control Center's tiles: the vibrant layer has colour white, alpha 1, opacity 1, and M = 0.15 grey with alpha 0 (`CA_DEBUG_VCM=1`).  So Apple writes M·dst in full.  WindowServer still applies the tile with K = 0.3 to the backdrop the glass reads, because one question is still open: what `dst` holds when the tile is drawn (its order against the glass's backdrop capture).  Measured over identical backdrops: K 0 gives −6 per channel, K 1 gives +14.
+
+## Melted shapes: groups of SDF elements (2026-11-29)
+* **Test:** `tools/merge/merge.swift`: two SwiftUI glass circles 8 pt apart in `GlassEffectContainer(spacing: 40)`, over stripes.
+  * Build on a Mac: `swiftc -parse-as-library merge.swift -o merge`. Run it with `GAP=` for the distance and `DUMPALL=1` for the whole layer tree.
+  * On the Mac, the circles sit in one `CASDFLayer` with smoothness 40 (the container's spacing) and mergeElements 0. Each circle is a `CASDFElementLayer` (union, bounds, radius 50), with a white `vibrantColorMatrix` fill under it. The stripes are 16 plain `CALayer`s with a background colour.
+* **Group or inline** (`LayerNode::prepare_sublayers_if_needed`, 0x7ff80d30bc9c): `try_inline_sdf_element_layer` inlines only a layer with exactly one analytic union element; the glass then uses `glass_background_sdf` with analytic uniforms. Anything else is an `SDFElementGroupNode`. `mergeElements` is not the melting: `merge_sdf_element_layers` only snaps the frames of aligned elements together.
+* **The group's field** (`LayerNode::apply`): each element's signed distance in device pixels (negative inside), with its gradient in .yz, is drawn into a float surface. The padding (`SDFLayer::sdf_padding`) includes the smoothness. The first element is copied (blend 1); each overlapping element after it is combined with blend 57, `ShaderUtils::sdf_union(src, dst, k)`, with k = max(smoothness, 1e-4). Blend 58 is subtraction.
+  * `kk = k * saturate(0.5 - 0.5 * dot(src.g, dst.g))`
+  * `h = saturate(0.5 + 0.5 * (dst.d - src.d) / kk)`
+  * `d = mix(dst.d, src.d, h) - kk * h * (1 - h)`
+  * `g = mix(dst.g, src.g, h)`
+  * The software renderer has the same blend as `SW::Blend::Mode<SDFUnion>`, with snorm16 distances.
+* **The glass of a group** (`GlassBackgroundFilter::render` without an inline element: pipeline 0x44, `| 2` when bleed <= 0): `variable_blur_vert_lpf` + `glass_background_lpf`.
+  * Bindings: `source_texture` (the backdrop) at texture 3, `sdf_texture` (the field) at texture 4, the same 272-byte `GlassBackgroundUniforms` at buffer 1, `edr_scale` at buffer 6, `texmat` as two float4 (one per texcoord).
+  * The shader takes its coverage from the field: `saturate(0.5 - d / max(fwidth(d), 1e-4)) * a`.
+* **pearOS** (WindowServer):
+  * `ca_scene` makes one shape of a CASDFLayer's elements.
+  * `glass_gpu` builds the field on the CPU with that formula (RGBA16Float: an RGBA32Float field sampled as 0 on lavapipe) and draws it with Apple's `glass_background_lpf`.
+* **The backdrop is in the tree:** the glass reads what the window draws below it. The content painted before the first glassBackground backdrop goes to the window's under surface, and the compositor draws it before the glass.
+* **Source blur:** a gaussianBlur backdrop blurs only the screen below the window content, so the source is `under + (1 - under alpha) * blur(screen before under)`.
+* **Result:** the neck's top starts 26 px below the circles' top on both the Mac and pearOS. The tint and shadow still differ a little.
+* **Gotcha found on the way:** without CoreUI's `DesignLibrary-macOS.bundle`, SwiftUI's system colours (`Color.orange`...) come back clear ("A color was requested from CoreUI but was not found"), and the views are never made. `macdeps/framework-resources.sh` brings the bundle. The lab VM now has SwiftUI's and CoreUI's resources.
