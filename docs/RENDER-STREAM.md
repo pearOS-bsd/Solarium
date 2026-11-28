@@ -10,7 +10,7 @@ ca_scene.c already walks this record (case 0x12) but throws it away; the work is
 KeyValue values: floats / ints / colours / vec2 are objects; `KeyValueArray::get_float_key(array, atom, default)` is what the renderer calls (the defaults are the ones in docs/APPLE-DECISIONS.md).
 
 ## SDFLayer (type 0x30, `SDFLayer::SDFLayer(Decoder*)`, 0x7ff80d33016e)
-`Object` header (flags), then **0x70 bytes of effect parameters** (the record that `-[CASDF*Effect configureLayer:transaction:]` fills: for glass displacement the floats height, curvature, angle, maskOffset; the effect kind byte, 7 = glass displacement, is the enum below), `i8 effect kind` (0..8; kind 3 is followed by a Gradient object), `i32` (smoothness bits), `i32` (gaussianRadius bits), `i32` (effectOffset bits), `i8` (mergeElements), `vm_size_t` (id of the element list).
+`Object` header (flags), then **0x70 bytes of effect parameters** sent through `Decoder::decode_data` (a vm_size_t length 0x70 before them; verified on Control Center's stream 2026-11-28) (the record that `-[CASDF*Effect configureLayer:transaction:]` fills: for glass displacement the floats height, curvature, angle, maskOffset; the effect kind byte, 7 = glass displacement, is the enum below), `i8 effect kind` (0..8; kind 3 is followed by a Gradient object), `i32` (smoothness bits), `i32` (gaussianRadius bits), `i32` (effectOffset bits), `i8` (mergeElements), `vm_size_t` (id of the element list).
 
 ## SDFElementLayer (type 0x2f, 0x7ff80d33032a)
 `Object` header, `i8 mode` (0..1), `i8 operation` (0..1), `i32` contentsZeroValueDistance bits, `i32` contentsOneValueDistance bits (default 1.0f), `i32` gradientOvalization bits, `i8` hitTestsAsFill.
