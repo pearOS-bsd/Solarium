@@ -78,3 +78,6 @@ The keys are CA atoms (the numbers the commit stream carries for the filter's Ke
 | (256) | 1 when the blur alphas differ or a refraction amount is nonzero, else 0 |
 | (260..271) | 0 |
 The SdfFragmentUniforms (48 bytes before them) come from `emit_sdf_bounds` (the layer's SDF shape).  Still to read: `ColorMatrix::set_ycc_composite`, the two `get_glass_filter_*_blur_radius`, `emit_sdf_bounds`.
+* `get_glass_filter_bleed_blur_radius`: key 0x157 (d 1) > 0 ? key 0x14e (d 100) * 0.5 : 0.  `get_glass_filter_shadow_blur_radius`: key 0x1ac (d 1) > 0 ? key 0x1a2 (d 25) * 0.5 : 0.
+* `ColorMatrix::set_ycc_composite(white, black, saturation, tint)` (decompiled): M = RGBfromYCC * S * C * YCCfromRGB with C: Y' = (white - black) Y + black; S: Cb' = s Cb + (0.5 - 0.5 s), Cr' likewise; YCCfromRGB (BT.709, constant at 0x7ff80d4158b0) rows (0.2126, 0.7152, 0.0722 | 0), (-0.11457, -0.38543, 0.5 | 0.5), (0.5, -0.45415, -0.04585 | 0.5); RGBfromYCC (0x7ff80d415900) rows (1, 0, 1.5748 | -0.7874), (1, -0.18733, -0.46812 | 0.32773), (1, 1.8556, 0 | -0.9278); then every entry * (1 - tint.a) and tint.rgba added to the bias column.
+* The shader applies each row as rgb'_k = dot(rgb, cm_k.xyz) + cm_k.w: face_cm_k = (M[k][0], M[k][1], M[k][2], M[k][4]) as halves (the alpha column is not used).
