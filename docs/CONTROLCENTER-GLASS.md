@@ -39,3 +39,42 @@ The render server draws `glassBackground` with `CA::OGL::GlassBackgroundFilter::
 * `GlassBackgroundUniforms`: float4 displacement_mat @0; floats inner_refraction_amount @16, inner_refraction_inv_height @20, outer_refraction_amount @24, outer_refraction_inv_height @28, refraction_threshold0/1 @32/36, blur_radius @40, edge_bleed_blur_radius @44, edge_bleed_amount @48, edge_bleed_inv_height @52, shadow_amount @56, shadow_inv_height @60; float2 shadow_offset @64; shadow_blur_radius @72, shadow_inv_radius @76; half4 face_cm0..2 @80/88/96, bleed_cm0..2 @104/112/120, shadow_cm0..2 @128/136/144; shadow_contribution @152, shadow_face_opacity @156, blur_alpha0..3 @160..172, blur_dist0..3 @176..188, edge_bleed_dist0/1 @192/196, edge_bleed_opacity @200, face_opacity @204; float2 bleed_darken @208; shadow_dist_offset @216, shadow_opacity @220, refraction_opacity @224, holding_tone_opacity @228, sdr_shadow_dist0/1 @232/236, clamp_limit @240, ... (to 272).
 * Also `sdf_gen_field_lpf`, `sdf_gen_gradients_lpf` (the SDF of a shape), `glass_foreground_sdf_lpf`, the blur family (`downsample_blur_*`, `narrow_blur_*`, `variable_blur_*`).
 Next: decompile `GlassBackgroundFilter::render` for how the filter's values become these uniforms, then run the functions from WindowServer through pear-metal-helper.
+
+## GlassBackgroundFilter::render (decompiled, QuartzCore macOS 26.7.2, 0x7ff80d236774): filter keys -> GlassBackgroundUniforms
+The keys are CA atoms (the numbers the commit stream carries for the filter's KeyValues); `(d)` = the default when the key is absent.  SDF path (`emit_sdf_bounds`): the uniforms are written from Context+0x100 (= uniform offset 0).
+| uniform (offset) | value |
+|---|---|
+| displacement_mat (0) | from the transform scale and the source surface size (local_1e8) |
+| inner_refraction_amount (16) | key 0x182 (d -150) |
+| inner_refraction_inv_height (20) | 1 / key 0x183 (d 60) |
+| outer_refraction_amount (24) | key 0x18b (d 100) |
+| outer_refraction_inv_height (28) | 1 / key 0x18c (d 50) |
+| refraction_threshold0/1 (32/36) | key 0x195 (d -11), key 0x196 (d -3) |
+| blur_radius (40) | s * key 0x164 (d 30), s = max transform scale * contents scale * 1.6 |
+| edge_bleed_blur_radius (44) | s * get_glass_filter_bleed_blur_radius() |
+| edge_bleed_amount (48) / inv_height (52) | key 0x14d (d 400) / 1 / key 0x156 (d 500) |
+| shadow_amount (56) / inv_height (60) | key 0x1a1 (d 200) / 1 / key 0x1aa (d 250) |
+| shadow_offset (64) | vec2 key 0x1ab (d 0, 10) through the transform, divided by the surface size |
+| shadow_blur_radius (72) / inv_radius (76) | s * get_glass_filter_shadow_blur_radius() / 1 / key 0x1ad (d 25) |
+| face_cm0..2 (80..) | ColorMatrix::set_ycc_composite(key 0x179 (d 1), key 0x176 (d 0), key 0x178 (d 1), colour key 0x177), as halves |
+| bleed_cm0..2 (104..) | set_ycc_composite(key 0x152 (d 1), key 0x14f (d 0), key 0x151 (d 1), colour key 0x150) |
+| shadow_cm0..2 (128..) | set_ycc_composite(key 0x1a8 (d 1), key 0x1a5 (d 0), key 0x1a7 (d 1), colour key 0x1a6; its alpha + key 0x19f*(1 - t) when key 0x19f > 0, t from key 0x187 (d 1.2) and the display headroom) |
+| shadow_contribution (152) | key 0x1ae (d 1) |
+| shadow_face_opacity (156) | the shadow colour's alpha (above) |
+| blur_alpha0..3 (160..172) | a = key 0x15f (d 1), b = key 0x160 (d 0.1), c = key 0x161 (d 0.1), d = key 0x162 (d 0.4): a, a-b, b-c, c-d |
+| blur_dist0..3 (176..188) | keys 0x15a (d -450), 0x15b (d -3), 0x15c (d -0), 0x15d (d 0) |
+| edge_bleed_dist0/1 (192/196) | keys 0x154 (d -400), 0x155 (d -42) |
+| edge_bleed_opacity (200), face_opacity (204) | clamp01(key 0x157 (d 0.2)), clamp01(key 0x17a (d 1)) |
+| bleed_darken (208) | int key 0x153: nonzero (1, 0), zero (-1, 1) |
+| shadow_dist_offset (216) | key 0x1a9 (d -50) |
+| shadow_opacity (220) | clamp01(key 0x1ac (d 1)) |
+| refraction_opacity (224) | key 0x199 (d 0.75) |
+| holding_tone_opacity (228) | int key 0x19d nonzero: 1 - t, else 0 |
+| sdr_shadow_dist0/1 (232/236) | keys 0x19b (d -2.5), 0x19c (d -1.5) |
+| clamp_limit (240) | powf(...) of the EDR headroom (key 0x166, d 0) |
+| (244) | int key 0x167 (1 when a debug default is set) |
+| (248) | key 0x19e (d 0.97) |
+| (252) | 1.0 |
+| (256) | 1 when the blur alphas differ or a refraction amount is nonzero, else 0 |
+| (260..271) | 0 |
+The SdfFragmentUniforms (48 bytes before them) come from `emit_sdf_bounds` (the layer's SDF shape).  Still to read: `ColorMatrix::set_ycc_composite`, the two `get_glass_filter_*_blur_radius`, `emit_sdf_bounds`.
