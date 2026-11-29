@@ -129,7 +129,7 @@ Result 2026-11-28 (pearOS against the Mac, same backdrop pixels, panel opened ov
   * `Filter` constructor at 0x7ff80d138588;
   * `prepare_compositing_filter` at 0x7ff80d1385d2.
 * The blend (`CA::OGL::SW::tex_vibrant_color_matrix`, 0x7ff80d286c35 -> `tex_color_matrix_4x4_bias` then `tex_mix`, 0x7ff80d28792a): **out = dst + (M·dst − dst) · src.alpha**.  `render_vibrant_color_matrix` (0x7ff80d23e3e1) first scales M's rows by the layer's colour (gstate colour r, g, b, a).
-* Control Center's tiles: the vibrant layer has colour white, alpha 1, opacity 1, and M = 0.15 grey with alpha 0 (`CA_DEBUG_VCM=1`).  So Apple writes M·dst in full.  WindowServer still applies the tile with K = 0.3 to the backdrop the glass reads, because one question is still open: what `dst` holds when the tile is drawn (its order against the glass's backdrop capture).  Measured over identical backdrops: K 0 gives −6 per channel, K 1 gives +14.
+* Control Center's tiles: the vibrant layer has colour white, alpha 1, opacity 1, and M = 0.15 grey with alpha 0 (`CA_DEBUG_VCM=1`).  Until 2026-11-29 WindowServer added it to the glass's backdrop with a stand-in strength K = 0.3; that is replaced by Apple's shader (next section).
 
 ## Melted shapes: groups of SDF elements (2026-11-29)
 * **Test:** `tools/merge/merge.swift`: two SwiftUI glass circles 8 pt apart in `GlassEffectContainer(spacing: 40)`, over stripes.
@@ -152,3 +152,28 @@ Result 2026-11-28 (pearOS against the Mac, same backdrop pixels, panel opened ov
 * **Source blur:** a gaussianBlur backdrop blurs only the screen below the window content, so the source is `under + (1 - under alpha) * blur(screen before under)`.
 * **Result:** the neck's top starts 26 px below the circles' top on both the Mac and pearOS. The tint and shadow still differ a little.
 * **Gotcha found on the way:** without CoreUI's `DesignLibrary-macOS.bundle`, SwiftUI's system colours (`Color.orange`...) come back clear ("A color was requested from CoreUI but was not found"), and the views are never made. `macdeps/framework-resources.sh` brings the bundle. The lab VM now has SwiftUI's and CoreUI's resources.
+
+## The vibrant fills go over the glass (2026-11-29)
+* **Where they are drawn.** SwiftUI's regular glass (`tools/merge`) has one `vibrantColorMatrix` fill per element (a white `CALayer`, M = identity with bias 1 and alpha row 0.17, `inputBackdropAware` = 1, key 0x166 = 1). The fills are children of SwiftUI's `SDFLayer`, and an `SDFPortalLayer` after the `CABackdropLayer` draws them. So they go **over the glass's result**, not into the backdrop the glass reads.
+* **The blend** (`UberShader::backdrop_aware_vibrant_color_matrix_sover`, read from the AIR bitcode of QuartzCore's `default.metallib` with `llvm-dis`):
+  * `c = backdrop.rgb / max(backdrop.a, eps)`
+  * `v = M c + bias` (alpha too)
+  * `res = (v.rgb * sat(v.a), sat(v.a)) * src.a`, then an optional clamp to the headroom
+  * `out = res + (1 - res.a) * dst`
+  * `render_vibrant_color_matrix` (0x7ff80d23e3e1) first scales M by the layer's colour. With `inputBackdropAware` it captures the backdrop in place (pipeline 0x33); without it, pipeline 0x34.
+* **Shape.** A fill has the shape of its own layer. In a melted group every element has its own fill, so the neck between two circles has none and stays darker. That is the "dark notch" of the Mac.
+* **Control Center.** Each tile has two vibrant layers at the same place:
+  * the fill: white, M = grey with alpha 0, which does nothing with this blend;
+  * a saturating matrix on a layer without a colour, which is the vibrancy of the tile's symbols and text, not a fill.
+* **Result** (`tools/merge`, GAP 8, dark, pearOS against the Mac, 5x5 means at the same points):
+
+| point | Mac | pearOS before | pearOS now |
+|---|---|---|---|
+| left circle, x 137 | 45 101 142 | 12 89 110 | 43 102 150 |
+| left circle, x 112 | 130 93 57 | 99 79 28 | 140 92 49 |
+| neck | 63 63 59 | 68 87 66 | 70 68 61 |
+| rim | 80 97 106 | 51 84 73 | 85 97 105 |
+| 6 px below (shadow) | 1 135 237 | 1 135 236 | 1 135 236 |
+
+* **Open:** Control Center's tiles are now about 6 levels darker than the Mac in dark mode (the old K = 0.3 hid this). The fill is not the cause: with its alpha 0 it does nothing on the Mac either. Something else still lightens the tiles; the SDF layers of effect kind 8 beside the glass are a candidate.
+* **Gotcha:** an empty `WSD_NO_UNDER` disabled the under surface (fixed in SkyLight); a test script that passes it empty hid the glass under the window content.
