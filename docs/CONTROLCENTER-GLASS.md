@@ -177,3 +177,9 @@ Result 2026-11-28 (pearOS against the Mac, same backdrop pixels, panel opened ov
 
 * **Open:** Control Center's tiles are now about 6 levels darker than the Mac in dark mode (the old K = 0.3 hid this). The fill is not the cause: with its alpha 0 it does nothing on the Mac either. Something else still lightens the tiles; the SDF layers of effect kind 8 beside the glass are a candidate.
 * **Gotcha:** an empty `WSD_NO_UNDER` disabled the under surface (fixed in SkyLight); a test script that passes it empty hid the glass under the window content.
+
+## On the ISO (2026-11-30)
+* The ISO's cache disk had no `/System/Library/FeatureFlags`: Solarium was off and no program sent SDF layers (CA_PAINT_DEBUG: 0 SDF elements in every scene).  `macdeps/feature-flags.sh` fills the cache disk; with the flags Control Center, Spotlight and the Dock send their glass.
+* Two placement bugs of the window server showed only with the glass: an unbound context was painted over with its client's whole scene (Control Center's panel content on the left of the screen; SkyLight `sls_carender.c`), and a render window fell below its client window when the client ordered it again (the glass covered the content; the render window is now an ordering child).  Spotlight's backdrop and SDF layer keep the anchor-is-zero flag while their extension block says 0.5 0.5: the flag wins (`ca_scene.c`).
+* The Dock (`apps/dock-cocoa`) builds the same three layers for its bar (CABackdropLayer with glassBackground, CASDFLayer, CASDFElementLayer).  The values of the real Dock's variant are still to be measured.
+* The ISO has no Metal helper: the GL compositor draws its own fitted glass (lighter and more opaque than the Mac's, no "under" content); the software compositor's path costs ~480 ms a frame at 1920 x 977.
