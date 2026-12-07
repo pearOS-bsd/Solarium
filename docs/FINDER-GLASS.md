@@ -152,3 +152,6 @@ AppKit builds it (`NSContainerConcentricGlassEffectView` at 8, 8 in the 208 x 52
 | 8 pt strip beside the sidebar | -11 -12 -14 | about 0 (+4 +1 -2 if the Mac's strip glass is the plain window colour) |
 | sidebar glass | -4 -8 -10 | not predicted (backdrop 30 -> 42 through the shader) |
 | toolbar capsule fill (Back/Forward) | 27 vs 44 | open |
+## 5. Scroll pocket (2026-12-07, branch glass/scrollblur)
+`NSScrollPocket` (the soft edge under the toolbar and at the top of the sidebar) = `PocketMask` (gaussianBlur radius 15 over a black rectangle) + `PocketBlur` (CABackdropLayer, filter `variableBlur` radius 1, `inputSourceSublayerName` = a `CAPortalLayer` of the mask with colorMatrix alpha' = 1.25 alpha - 0.25) + `LuminanceAdjustment` (replays of the scroll view's background at 0.85).  WindowServer `ca_scene.c` `pocket_effect` renders it from the commit (mask painted from the portal's source, gaussianBlur filters of layers rendered by `blur_sublayers`, blur radius per pixel from the sharpened mask, cover with the picture behind the scroll view); measured numbers and the Mac curve: docs/development/FINDER-PIXEL-DIFF.md 'Scroll pocket'.  The Finder has to let the scroll view run under the toolbar (content inset = toolbar height) or the pocket stays idle.
+
