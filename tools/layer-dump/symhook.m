@@ -1,0 +1,17 @@
+// Mac side of the symbol catalogue trace (same lines as FCSymHookInstall of apps/finder-cocoa/FCToolbarProbe.m): inserted into a Finder with DYLD_INSERT_LIBRARIES; /tmp/symhook-mac.txt
+#import <dlfcn.h>
+#import <Foundation/Foundation.h>
+#import <objc/runtime.h>
+static void SymLog(NSString *fmt, ...) { va_list ap; va_start(ap, fmt); NSString *s = [[NSString alloc] initWithFormat: fmt arguments: ap]; va_end(ap); FILE *f = fopen("/tmp/symhook-mac.txt", "a"); if (f) { fputs(s.UTF8String, f); fputc('\n', f); fclose(f); } }
+static NSString *Props(id g) { if (!g) return @""; NSMutableString *o = [NSMutableString stringWithFormat:@"%@", g]; unsigned n = 0; Class c = [g class]; objc_property_t *pl = class_copyPropertyList(c, &n); for (unsigned i = 0; i < n; i++) { NSString *k = @(property_getName(pl[i])); id v = nil; @try { v = [g valueForKey:k]; } @catch (id e) { v = @"?"; } [o appendFormat:@" | %@=%@", k, [[[v description] stringByReplacingOccurrencesOfString:@"\n" withString:@" "] substringToIndex:MIN(80, [[v description] length])]]; } free(pl); return o; }
+static IMP gO1, gO2, gO3;
+static id H1(id self, SEL _cmd, id name, double sf, long idiom, long dir, double csz, double cwt, double pt, id app, id loc) { id r = ((id (*)(id, SEL, id, double, long, long, double, double, double, id, id))gO1)(self, _cmd, name, sf, idiom, dir, csz, cwt, pt, app, loc); SymLog(@"CUICatalog continuous %@ scale %g idiom %ld dir %ld size %g weight %g pt %g appearance %@ locale %@ -> %@", name, sf, idiom, dir, csz, cwt, pt, app, loc, r ? Props(r) : @"NIL"); return r; }
+static id H2(id self, SEL _cmd, id name, double sf, long idiom, long dir, long gs, long gw, double pt, id app, id loc) { id r = ((id (*)(id, SEL, id, double, long, long, long, long, double, id, id))gO2)(self, _cmd, name, sf, idiom, dir, gs, gw, pt, app, loc); SymLog(@"CUICatalog discrete+locale %@ scale %g size %ld weight %ld pt %g appearance %@ -> %@", name, sf, gs, gw, pt, app, r ? Props(r) : @"NIL"); return r; }
+static id H3(id self, SEL _cmd, id name, double sf, long idiom, long dir, long gs, long gw, double pt, id app) { id r = ((id (*)(id, SEL, id, double, long, long, long, long, double, id))gO3)(self, _cmd, name, sf, idiom, dir, gs, gw, pt, app); SymLog(@"CUICatalog discrete %@ scale %g size %ld weight %ld pt %g appearance %@ -> %@", name, sf, gs, gw, pt, app, r ? Props(r) : @"NIL"); return r; }
+__attribute__((constructor)) static void init(void) {
+	Class cat = NSClassFromString(@"CUICatalog"); if (!cat) { dlopen("/System/Library/PrivateFrameworks/CoreUI.framework/CoreUI", RTLD_NOW); cat = NSClassFromString(@"CUICatalog"); }
+	Method m; SymLog(@"--- symhook-mac loaded in %s, CUICatalog %@", getprogname(), cat);
+	if ((m = class_getInstanceMethod(cat, NSSelectorFromString(@"namedVectorGlyphWithName:scaleFactor:deviceIdiom:layoutDirection:glyphContinuousSize:glyphContinuousWeight:glyphPointSize:appearanceName:locale:")))) gO1 = method_setImplementation(m, (IMP)H1);
+	if ((m = class_getInstanceMethod(cat, NSSelectorFromString(@"namedVectorGlyphWithName:scaleFactor:deviceIdiom:layoutDirection:glyphSize:glyphWeight:glyphPointSize:appearanceName:locale:")))) gO2 = method_setImplementation(m, (IMP)H2);
+	if ((m = class_getInstanceMethod(cat, NSSelectorFromString(@"namedVectorGlyphWithName:scaleFactor:deviceIdiom:layoutDirection:glyphSize:glyphWeight:glyphPointSize:appearanceName:")))) gO3 = method_setImplementation(m, (IMP)H3);
+}
