@@ -14,7 +14,14 @@ The Mac's tree: the sidebar is `NSContainerConcentricGlassEffectView` (8,8 200x5
 ## 3. WindowServer
 `CA::Render::PortalLayer::encode` (disassembled, QuartzCore 26.7.2): Object flags (bits 8..16: nine booleans), the portal's own render id (`CA::Layer` + slide), **the source layer's render id**, i32 the source's context id, i8 the opacity scale, an object.  `ca_scene.c` decodes it; the contents of a glass (source of a portal that has a glass backdrop within three levels) are painted after the tree, so they stay above the glass and sharp.  A CAPortalLayer is still not rendered as a portal (matchesPosition / matchesTransform / opacity scale / other contexts), so the scroll pockets' blur and masks are absent.
 
-## 4. State on main (2026-12-04, before ISO 14)
+## 4. State (2026-12-07): the glass path is the ISO default
+The opt-ins of 2026-12-04 are now switched on (branch glass/integrate; details and evidence in docs/development/FINDER-PIXEL-DIFF.md 'Glass path in the ISO'):
+* dyld: `build-dyld.sh` adds the extended version map unless `DYLD_VERSIONMAP_EXTRA=0`.  dyld derives the version set from the MAIN executable's SDK only, so programs linked with SDK <= 14.3 (all of ours except the Finder) are unchanged; programs of Apple linked with SDK 26 (QuickLookUIService, installed Mac apps) now get what a Mac gives them.
+* Finder: `build-bsd.sh` links SDK 26.0 unless `FC_SDK=14.0`.  On a dyld without the map this is the classic look.
+* `/tmp/ca-defer` is made by the rc script `macdesktop` at boot (`macdesktop_ca_defer="NO"` opts out).
+Rendering state is unchanged by this: see the other sections and the branches of the pocket / portal / chrome / toolbar workers.
+
+### Earlier state (2026-12-04, kept for the measurements)
 All of it is opt-in, the image behaves as before:
 * dyld: `DYLD_VERSIONMAP_EXTRA=1 sh tools/sdk/build-dyld.sh ...` builds the dyld that gives SDK 26 programs set 0x07E90000 (Liquid Glass in AppKit).  Off by default: it turns the Liquid Glass of AppKit on in every SDK 15/26 program (the Mac apps of the image) while its rendering is not finished.
 * Finder: `FC_SDK=26.0 sh build-bsd.sh` (default SDK 14).  Test aids `layerdump`, `solprobe` stay.
